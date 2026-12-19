@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { SectionHeader, LedgerTable, Prog, Tag, COLORS } from "../../components/ui.jsx";
-import { fetchVendedoras, fetchMetasGlobales, fetchAsistencia, fetchFbLog, fetchRegistroApp, fetchPuntos, fetchVentas, fetchBonoConfig, fetchHorario } from "../../lib/api.js";
+import { fetchVendedoras, fetchMetasGlobales, fetchAsistencia, fetchFbLog, fetchRegistroApp, fetchPuntos, fetchVentas, fetchBonoConfig, fetchHorario, fetchCopyCtx } from "../../lib/api.js";
 import { computeBonoVendedora, metaRango, hechoCopy, hechoApp } from "../../lib/bono.js";
 import { addDays, weekStartOf, monthRange, sum, pct, isoToday } from "../../lib/dates.js";
 import { useAuth } from "../../context/AuthProvider.jsx";
@@ -18,8 +18,8 @@ export default function Dashboard() {
         const [vendedoras, asist, fbLog, appLog, puntos, ventas, bonoConfig, horario] = await Promise.all([
           fetchVendedoras(), fetchAsistencia(), fetchFbLog(), fetchRegistroApp(), fetchPuntos(), fetchVentas(), fetchBonoConfig(), fetchHorario().catch(() => null),
         ]);
-        const metasGlobales = await fetchMetasGlobales(vendedoras.map((v) => v.id));
-        setData({ vendedoras, asist, fbLog, appLog, puntos, ventas, bonoConfig, metasGlobales, horario });
+        const [metasGlobales, copyCtx] = await Promise.all([fetchMetasGlobales(vendedoras.map((v) => v.id)), fetchCopyCtx()]);
+        setData({ vendedoras, asist, fbLog, appLog, puntos, ventas, bonoConfig, metasGlobales, horario, copyCtx });
       } catch (e) {
         setErr(e.message);
       } finally {
@@ -31,7 +31,7 @@ export default function Dashboard() {
   if (loading) return <p className="text-sm" style={{ color: COLORS.muted }}>Cargando…</p>;
   if (err) return <p className="text-sm" style={{ color: COLORS.rust }}>{err}</p>;
 
-  const { vendedoras, asist, fbLog, appLog, metasGlobales, puntos, ventas, bonoConfig, horario } = data;
+  const { vendedoras, asist, fbLog, appLog, metasGlobales, puntos, ventas, bonoConfig, horario, copyCtx } = data;
   const weekStart = weekStartOf(today);
   const weekEnd = addDays(weekStart, 6); // lunes a sábado (+ domingo: si trabajaron, cuenta lo ejecutado; no tiene meta)
   const [ms] = monthRange(today.slice(0, 7));
@@ -46,14 +46,14 @@ export default function Dashboard() {
     return pct(hw, mw);
   };
   const copyPct = totals(
-    (v) => metaRango(metasGlobales, v.id, "copy", weekStart, weekEnd),
+    (v) => metaRango(metasGlobales, v.id, "copy", weekStart, weekEnd, copyCtx),
     (v) => hechoCopy(fbLog, v.id, weekStart, weekEnd)
   );
   const appPct = totals(
     (v) => metaRango(metasGlobales, v.id, "app", weekStart, weekEnd),
     (v) => hechoApp(appLog, v.id, weekStart, weekEnd)
   );
-  const bonos = vendedoras.map((v) => computeBonoVendedora(v, { metasGlobales, fbLog, appLog, asist, puntos, ventas, bonoConfig, todayISO: today, horario }));
+  const bonos = vendedoras.map((v) => computeBonoVendedora(v, { metasGlobales, fbLog, appLog, asist, puntos, ventas, bonoConfig, todayISO: today, horario, copyCtx }));
 
   return (
     <div>
@@ -70,8 +70,8 @@ export default function Dashboard() {
         columns={["Vendedora", "Copy · semana", "Copy · mes", "App · semana", "App · mes"]}
         rows={vendedoras.map((v) => [
           v.nombre,
-          <Prog hecho={hechoCopy(fbLog, v.id, weekStart, weekEnd)} meta={metaRango(metasGlobales, v.id, "copy", weekStart, weekEnd)} />,
-          <Prog hecho={hechoCopy(fbLog, v.id, ms, today)} meta={metaRango(metasGlobales, v.id, "copy", ms, today)} />,
+          <Prog hecho={hechoCopy(fbLog, v.id, weekStart, weekEnd)} meta={metaRango(metasGlobales, v.id, "copy", weekStart, weekEnd, copyCtx)} />,
+          <Prog hecho={hechoCopy(fbLog, v.id, ms, today)} meta={metaRango(metasGlobales, v.id, "copy", ms, today, copyCtx)} />,
           <Prog hecho={hechoApp(appLog, v.id, weekStart, weekEnd)} meta={metaRango(metasGlobales, v.id, "app", weekStart, weekEnd)} />,
           <Prog hecho={hechoApp(appLog, v.id, ms, today)} meta={metaRango(metasGlobales, v.id, "app", ms, today)} />,
         ])}

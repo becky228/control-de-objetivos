@@ -3,8 +3,8 @@ import { Card, CardTitle, Prog, Locked, COLORS, slab } from "../../components/ui
 import AsistenciaHoy from "../../components/AsistenciaHoy.jsx";
 import { useAuth } from "../../context/AuthProvider.jsx";
 import { usePendingVersion } from "../../context/PendingProvider.jsx";
-import { fetchMetasGlobales, fetchFbLog, fetchRegistroApp, fetchVisibilidad, weekArrayFromRows, todayISO, currentWeekStart } from "../../lib/api.js";
-import { metaRango, hechoCopy, hechoApp } from "../../lib/bono.js";
+import { fetchMetasGlobales, fetchFbLog, fetchRegistroApp, fetchVisibilidad, fetchCopyCtx, weekArrayFromRows, todayISO, currentWeekStart } from "../../lib/api.js";
+import { metaRango, hechoCopy, hechoApp, pendienteCopy } from "../../lib/bono.js";
 import { addDays, monthRange, fmtY, fmtLargo, DAYS, NDIAS, sum } from "../../lib/dates.js";
 
 export default function Inicio() {
@@ -15,12 +15,13 @@ export default function Inicio() {
   const [fbLog, setFbLog] = useState([]);
   const [appLog, setAppLog] = useState([]);
   const [vis, setVis] = useState({});
+  const [copyCtx, setCopyCtx] = useState({ asig: [], metasC: [] });
   const [loading, setLoading] = useState(true);
 
   const cargar = async () => {
     setLoading(true);
-    const [mg, fb, app, v] = await Promise.all([fetchMetasGlobales([profile.id]), fetchFbLog({ vid: profile.id }), fetchRegistroApp({ vid: profile.id }), fetchVisibilidad()]);
-    setMetasG(mg); setFbLog(fb); setAppLog(app); setVis(v);
+    const [mg, fb, app, v, cc] = await Promise.all([fetchMetasGlobales([profile.id]), fetchFbLog({ vid: profile.id }), fetchRegistroApp({ vid: profile.id }), fetchVisibilidad(), fetchCopyCtx()]);
+    setMetasG(mg); setFbLog(fb); setAppLog(app); setVis(v); setCopyCtx(cc);
     setLoading(false);
   };
   useEffect(() => { cargar(); }, [profile.id, version]);
@@ -29,7 +30,8 @@ export default function Inicio() {
 
   const weekStart = currentWeekStart(today);
   const [ms] = monthRange(today.slice(0, 7));
-  const arrCopy = weekArrayFromRows(metasG.filter((m) => m.variable === "copy"), weekStart);
+  // meta de copy de cada día = suma de las cuentas que tenía ese día (si cambió de cuentas, cada semana respeta lo suyo)
+  const arrCopy = [0, 1, 2, 3, 4, 5, 6].map((i) => metaRango(metasG, profile.id, "copy", addDays(weekStart, i), addDays(weekStart, i), copyCtx));
   const arrApp = weekArrayFromRows(metasG.filter((m) => m.variable === "app"), weekStart);
   const hechoDia = (fecha) => hechoCopy(fbLog, profile.id, fecha, fecha);
   const hechoDiaApp = (fecha) => hechoApp(appLog, profile.id, fecha, fecha);
@@ -64,7 +66,7 @@ export default function Inicio() {
         <div className="mt-3 flex flex-col gap-2">
           <div className="flex items-center justify-between text-xs">
             <span style={{ color: COLORS.muted }}>Copy · mes (a la fecha)</span>
-            <Prog hecho={hechoCopy(fbLog, profile.id, ms, today)} meta={metaRango(metasG, profile.id, "copy", ms, today)} />
+            <Prog hecho={hechoCopy(fbLog, profile.id, ms, today)} meta={metaRango(metasG, profile.id, "copy", ms, today, copyCtx)} />
           </div>
           <div className="flex items-center justify-between text-xs">
             <span style={{ color: COLORS.muted }}>App · mes (a la fecha)</span>
@@ -78,7 +80,7 @@ export default function Inicio() {
           <CardTitle>Mis pendientes del mes</CardTitle>
           <div className="flex gap-6 flex-wrap">
             <div><div style={{ fontFamily: slab, fontSize: 22, color: COLORS.forest, fontWeight: 600 }}>{hechoCopy(fbLog, profile.id, ms, today)}</div><div className="text-xs" style={{ color: COLORS.muted }}>Copys</div></div>
-            <div><div style={{ fontFamily: slab, fontSize: 22, color: COLORS.amber, fontWeight: 600 }}>{Math.max(0, metaRango(metasG, profile.id, "copy", ms, today) - hechoCopy(fbLog, profile.id, ms, today))}</div><div className="text-xs" style={{ color: COLORS.muted }}>Pendiente copy</div></div>
+            <div><div style={{ fontFamily: slab, fontSize: 22, color: COLORS.amber, fontWeight: 600 }}>{pendienteCopy(metasG, copyCtx, fbLog, profile, ms, today).pend}</div><div className="text-xs" style={{ color: COLORS.muted }}>Pendiente copy</div></div>
             <div><div style={{ fontFamily: slab, fontSize: 22, color: COLORS.amber, fontWeight: 600 }}>{Math.max(0, metaRango(metasG, profile.id, "app", ms, today) - hechoApp(appLog, profile.id, ms, today))}</div><div className="text-xs" style={{ color: COLORS.muted }}>Pendiente App</div></div>
           </div>
         </Card>

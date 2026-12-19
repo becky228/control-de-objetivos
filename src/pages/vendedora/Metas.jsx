@@ -3,7 +3,8 @@ import { addDays, fmt } from "../../lib/dates.js";
 import { SectionHeader, COLORS } from "../../components/ui.jsx";
 import DayGrid from "../../components/DayGrid.jsx";
 import { useAuth } from "../../context/AuthProvider.jsx";
-import { fetchCuentas, fetchMetasGlobales, fetchMetasCuenta, weekArrayFromRows, todayISO, currentWeekStart } from "../../lib/api.js";
+import { fetchCuentas, fetchMetasGlobales, fetchMetasCuenta, fetchAsignaciones, weekArrayFromRows, todayISO, currentWeekStart } from "../../lib/api.js";
+import { asigVid } from "../../lib/objetivos.js";
 
 export default function Metas() {
   const { profile } = useAuth();
@@ -11,6 +12,7 @@ export default function Metas() {
   const [cuentas, setCuentas] = useState([]);
   const [metasC, setMetasC] = useState([]);
   const [metasG, setMetasG] = useState([]);
+  const [asig, setAsig] = useState([]);
   const today = todayISO();
   const [sem, setSem] = useState(0); // 0 = esta semana, -1 = anterior, 1 = siguiente
   const weekStart = addDays(currentWeekStart(today), sem * 7);
@@ -19,8 +21,8 @@ export default function Metas() {
     (async () => {
       const todas = await fetchCuentas();
       const mias = todas.filter((c) => c.vendedora_id === profile.id && c.estado === "Activa");
-      const [mc, mg] = await Promise.all([fetchMetasCuenta(mias.map((c) => c.id)), fetchMetasGlobales([profile.id])]);
-      setCuentas(mias); setMetasC(mc); setMetasG(mg);
+      const [mc, mg, as] = await Promise.all([fetchMetasCuenta(mias.map((c) => c.id)), fetchMetasGlobales([profile.id]), fetchAsignaciones().catch(() => [])]);
+      setCuentas(mias); setMetasC(mc); setMetasG(mg); setAsig(as);
       setLoading(false);
     })();
   }, [profile.id]);
@@ -41,7 +43,8 @@ export default function Metas() {
       ) : (
         <DayGrid totalLabel="TOTAL COPY"
           rows={[
-            ...cuentas.map((c) => ({ label: c.nombre, arr: weekArrayFromRows(metasC.filter((m) => m.cuenta_id === c.id), weekStart) })),
+            // cada día cuenta solo si ella tenía la cuenta ese día (una cuenta que recibió de otra compañera empieza desde su traspaso)
+            ...cuentas.map((c) => ({ label: c.nombre, arr: weekArrayFromRows(metasC.filter((m) => m.cuenta_id === c.id), weekStart).map((v, i) => (!asig.length || asigVid(asig, c.id, addDays(weekStart, i)) === profile.id ? v : 0)) })),
             { label: "APP", arr: arrApp, inTotal: false },
           ]}
         />

@@ -1,19 +1,23 @@
 import React, { useEffect, useState } from "react";
 import { LedgerTable, PrimaryBtn, Tag, FilterBar, newFilter, passes, COLORS, inputStyle } from "./ui.jsx";
-import { fetchFbLog, fetchCategorias, todayISO } from "../lib/api.js";
+import { fetchFbLog, fetchCategorias, fetchAsignaciones, todayISO } from "../lib/api.js";
+import { asigVid } from "../lib/objetivos.js";
 import { supabase } from "../lib/supabase.js";
 import { useAuth } from "../context/AuthProvider.jsx";
 import { useBatch, ActualizarBtn } from "../context/PendingProvider.jsx";
 import { fmtY, fmt, isClosed, sum } from "../lib/dates.js";
 
 // admin=true: puede editar cualquier día y cualquier dato (y eliminar si es administradora).
-// admin=false: la vendedora ve sus registros y puede EDITAR solo los de HOY (a las 11:59 pm el día se cierra).
+// admin=false: la vendedora ve TODO el historial de la cuenta (también lo que hizo la compañera que la tuvo antes, con su nombre,
+//   para no repetir el trabajo) y puede EDITAR solo lo suyo de HOY. Lo de otras compañeras queda en solo lectura.
+//   A las 11:59 pm el día se cierra.
 // Todo cambio queda pendiente hasta presionar "Actualizar".
 export default function FbTracker({ cuenta, admin }) {
   const today = todayISO();
   const [rows, setRows] = useState([]);
   const [cats, setCats] = useState([]);
-  const [f, setF] = useState(newFilter("mes", today));
+  const [asig, setAsig] = useState([]); // quién atendió esta cuenta y cuándo
+  const [f, setF] = useState(newFilter(admin ? "mes" : "todo", today)); // la vendedora ve por defecto todo el historial
   const [nuevo, setNuevo] = useState({ categoria: "", inicio: "", final: "", total: "" });
   const [fecha, setFecha] = useState(today); // solo la administradora puede elegir otra fecha
   const [editId, setEditId] = useState(null); // fila que la vendedora está editando
@@ -22,15 +26,15 @@ export default function FbTracker({ cuenta, admin }) {
   const b = useBatch({ key: "fb", label: "Facebook", table: "fb_publicaciones" });
 
   const cargar = async () => {
-    const [r, c] = await Promise.all([fetchFbLog({ cuentaId: cuenta.id }), fetchCategorias()]);
-    setRows(r); setCats(c);
+    const [r, c, a] = await Promise.all([fetchFbLog({ cuentaId: cuenta.id }), fetchCategorias(), fetchAsignaciones({ cuentaId: cuenta.id }).catch(() => [])]);
+    setRows(r); setCats(c); setAsig(a);
   };
   useEffect(() => { cargar(); }, [cuenta.id, b.version]);
 
   const agregar = () => {
     if (!nuevo.categoria || !nuevo.inicio || nuevo.total === "") return;
     b.addRow({
-      cuenta_id: cuenta.id, vendedora_id: cuenta.vendedora_id, fecha: admin ? fecha : today,
+      cuenta_id: cuenta.id, vendedora_id: admin ? (asigVid(asig, cuenta.id, fecha) || cuenta.vendedora_id) : profile.id, fecha: admin ? fecha : today,
       categoria: nuevo.categoria, inicio: nuevo.inicio, final: nuevo.final, total: Number(nuevo.total),
     });
     setNuevo({ categoria: "", inicio: "", final: "", total: "" });
@@ -47,12 +51,17 @@ export default function FbTracker({ cuenta, admin }) {
   const list = vista.filter((e) => passes(f, e.fecha, e.vendedora_id)).sort((a, c) => (a.fecha < c.fecha ? 1 : a.fecha > c.fecha ? -1 : 0));
   const num = (e) => (e.total === "" || e.total == null ? null : Number(e.total));
   const out = [];
+  const nombreDe = (vid) => asig.find((x) => x.vendedora_id === vid)?.vendedora_nombre || (vid === profile?.id ? profile.nombre : "—");
+  const ultimo = [...rows].sort((a, c) => (a.fecha < c.fecha ? 1 : a.fecha > c.fecha ? -1 : 0))[0];
+  const actual = asig.find((x) => !x.hasta && x.vendedora_id === profile?.id);
+  const previa = actual && asig.filter((x) => x.hasta && x.hasta < actual.desde).sort((p, q) => (p.hasta < q.hasta ? 1 : -1))[0];
 
   // nuevos registros pendientes (todavía sin guardar)
   b.adds.forEach((a) => {
     out.push([
       <span className="text-xs">{fmtY(a.fecha)} <Tag tone="warn">sin guardar</Tag></span>,
       a.categoria, a.inicio, a.final || "—", a.total,
+      <Tag tone="good">{nombreDe(a.vendedora_id)}</Tag>,
       <button className="text-xs" style={{ color: COLORS.rust }} onClick={() => b.removeAdd(a._tmp)}>Quitar</button>,
     ]);
   });
@@ -60,7 +69,8 @@ export default function FbTracker({ cuenta, admin }) {
   list.forEach((e, i) => {
     const orig = rows.find((r) => r.id === e.id);
     const closed = isClosed(e.fecha);
-    const editando = admin || editId === e.id;
+    const esMia = admin || e.vendedora_id === profile?.id; // lo de otra compañera es solo lectura
+    const editando = admin || (editId === e.id && esMia);
     const input = (campo, w, type) => (
       <input type={type || "text"} className="px-2 py-1 text-sm" style={{ ...inputStyle, width: w, background: b.editado(orig) ? "#FFF6DD" : inputStyle.background }}
         value={e[campo] ?? ""} onChange={(ev) => b.setCampo(orig, campo, type === "number" ? (ev.target.value === "" ? null : Number(ev.target.value)) : ev.target.value)} />
@@ -77,8 +87,11 @@ export default function FbTracker({ cuenta, admin }) {
       editando ? input("inicio", 70) : e.inicio,
       editando ? input("final", 70) : (e.final ? e.final : <Tag tone="warn">Sin cerrar</Tag>),
       editando ? input("total", 70, "number") : (e.total != null ? e.total : "—"),
+      <Tag tone={!admin && esMia ? "good" : "neutral"}>{nombreDe(e.vendedora_id)}</Tag>,
       admin
         ? (puedeBorrar ? <button className="text-xs" style={{ color: COLORS.rust }} onClick={() => window.confirm("¿Eliminar este registro?") && eliminar(e)}>Eliminar</button> : "")
+        : !esMia
+          ? <span className="text-xs whitespace-nowrap" style={{ color: COLORS.muted }}>🔒 solo lectura</span>
         : closed
           ? <span className="text-xs whitespace-nowrap" style={{ color: COLORS.muted }}>🔒 cerrado</span>
           : editId === e.id
@@ -87,7 +100,7 @@ export default function FbTracker({ cuenta, admin }) {
     ]);
     const next = list[i + 1];
     if (!next || next.fecha !== e.fecha) {
-      out.push([<span className="text-xs" style={{ color: COLORS.muted }}>{fmt(e.fecha)}</span>, <b style={{ color: COLORS.forest }}>Total del día</b>, "", "", <b style={{ color: COLORS.amber }}>{sum(list.filter((x) => x.fecha === e.fecha).map((x) => num(x) || 0))}</b>, ""]);
+      out.push([<span className="text-xs" style={{ color: COLORS.muted }}>{fmt(e.fecha)}</span>, <b style={{ color: COLORS.forest }}>Total del día</b>, "", "", <b style={{ color: COLORS.amber }}>{sum(list.filter((x) => x.fecha === e.fecha).map((x) => num(x) || 0))}</b>, "", ""]);
     }
   });
 
@@ -97,6 +110,17 @@ export default function FbTracker({ cuenta, admin }) {
         <FilterBar f={f} setF={setF} showVend={false} />
         <ActualizarBtn batch={b} />
       </div>
+      {ultimo && (
+        <p className="text-xs mb-3 flex items-center gap-1.5 flex-wrap" style={{ color: COLORS.muted }}>
+          Último registro de esta cuenta: Final <b style={{ color: COLORS.forest }}>{ultimo.final || "—"}</b> · {nombreDe(ultimo.vendedora_id)} · {fmtY(ultimo.fecha)}
+          {!admin && ultimo.vendedora_id !== profile?.id && <Tag tone="warn">Continúas desde ahí</Tag>}
+        </p>
+      )}
+      {!admin && previa && (
+        <div className="text-xs mb-3 p-2" style={{ background: "#EAF2E7", border: "1px solid #B9D3B1", color: "#2F5D3A" }}>
+          ✓ Esta cuenta pasó a ti el {fmtY(actual.desde)} desde <b>deuda 0</b>: no arrastras pendientes de {previa.vendedora_nombre}. Su historial lo ves abajo para no repetir el trabajo.
+        </div>
+      )}
       <div className="bg-white p-4 mb-4" style={{ border: `1px solid ${COLORS.line}` }}>
         <div className="text-xs mb-2 flex items-center gap-2 flex-wrap" style={{ color: COLORS.muted }}>
           {admin ? <>Nuevo registro · Fecha: <input type="date" className="px-2 py-1 text-sm" style={inputStyle} value={fecha} onChange={(e) => setFecha(e.target.value)} /></> : <>Nuevo registro · Fecha: {fmtY(today)} (automática)</>}
@@ -115,8 +139,8 @@ export default function FbTracker({ cuenta, admin }) {
       </div>
       {admin
         ? <p className="text-xs mb-3" style={{ color: COLORS.muted }}>Como administradora puedes cambiar cualquier dato (fecha, categoría, inicio, final, total), agregar registros de cualquier día{puedeBorrar ? " o eliminarlos" : ""}. Los cambios en días cerrados quedan en Auditoría.</p>
-        : <p className="text-xs mb-3" style={{ color: COLORS.muted }}>Usa "Editar" para corregir tus registros de hoy y presiona "Actualizar" para guardar. A las 11:59 pm el día se cierra (🔒) y ya no se puede modificar; solo la administradora puede corregirlo.</p>}
-      <LedgerTable columns={["Fecha", "Categoría", "Inicio", "Final", "Total", ""]} rows={out} maxH={360} />
+        : <p className="text-xs mb-3" style={{ color: COLORS.muted }}>Usa "Editar" para corregir tus registros de hoy y presiona "Actualizar" para guardar. A las 11:59 pm el día se cierra (🔒) y ya no se puede modificar; solo la administradora puede corregirlo. Lo que registró antes otra compañera en esta cuenta lo ves completo, pero en solo lectura.</p>}
+      <LedgerTable columns={["Fecha", "Categoría", "Inicio", "Final", "Total", "Registró", ""]} rows={out} maxH={360} />
     </div>
   );
 }

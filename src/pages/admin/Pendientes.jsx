@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { SectionHeader, LedgerTable, Tag, PrimaryBtn, FilterBar, newFilter, COLORS } from "../../components/ui.jsx";
-import { fetchVendedoras, fetchFbLog, fetchRegistroApp, fetchMetasGlobales, fetchVisibilidad, todayISO } from "../../lib/api.js";
+import { fetchVendedoras, fetchFbLog, fetchRegistroApp, fetchMetasGlobales, fetchVisibilidad, fetchCopyCtx, todayISO } from "../../lib/api.js";
 import { supabase } from "../../lib/supabase.js";
 import { useAuth } from "../../context/AuthProvider.jsx";
-import { metaRango, hechoCopy, hechoApp } from "../../lib/bono.js";
+import { metaRango, hechoCopy, hechoApp, pendienteCopy } from "../../lib/bono.js";
 import { monthRange, minISO, sum } from "../../lib/dates.js";
 
 function rangeOf(f, today) {
@@ -27,6 +27,7 @@ export default function Pendientes() {
   const [fbLog, setFbLog] = useState([]);
   const [appLog, setAppLog] = useState([]);
   const [metasGlobales, setMetasGlobales] = useState([]);
+  const [copyCtx, setCopyCtx] = useState({ asig: [], metasC: [] });
   const [loading, setLoading] = useState(true);
   const [f, setF] = useState(newFilter("mes", today));
   const { profile } = useAuth();
@@ -37,7 +38,8 @@ export default function Pendientes() {
   useEffect(() => {
     (async () => {
       const vs = await fetchVendedoras();
-      const [fb, app, mg, vis] = await Promise.all([fetchFbLog(), fetchRegistroApp(), fetchMetasGlobales(vs.map((v) => v.id)), fetchVisibilidad()]);
+      const [fb, app, mg, vis, cc] = await Promise.all([fetchFbLog(), fetchRegistroApp(), fetchMetasGlobales(vs.map((v) => v.id)), fetchVisibilidad(), fetchCopyCtx()]);
+      setCopyCtx(cc);
       setVisible(vis.pendientes || "admin");
       setVendedoras(vs); setFbLog(fb); setAppLog(app); setMetasGlobales(mg);
       setLoading(false);
@@ -58,15 +60,16 @@ export default function Pendientes() {
   const pb = minISO(pbRaw, today);
   const vs = vendedoras.filter((v) => !f.vid || v.id === f.vid);
   const filas = vs.map((v) => {
-    const copys = hechoCopy(fbLog, v.id, pa, pb);
-    const metaC = metaRango(metasGlobales, v.id, "copy", pa, pb);
+    const pc = pendienteCopy(metasGlobales, copyCtx, fbLog, v, pa, pb);
+    const copys = pc.hecho;
+    const metaC = pc.meta;
     const app = hechoApp(appLog, v.id, pa, pb);
     const metaA = metaRango(metasGlobales, v.id, "app", pa, pb);
-    return { v, copys, metaC, pendC: Math.max(0, metaC - copys), app, metaA, pendA: Math.max(0, metaA - app) };
+    return { v, copys, metaC, pendC: pc.pend, cerrada: pc.cerrada, app, metaA, pendA: Math.max(0, metaA - app) };
   });
   const T = (k) => sum(filas.map((x) => x[k]));
-  const headers = ["Vendedora", "Copys", "Meta copy", "Pendiente copy", "App registrados", "Meta App", "Pendiente App"];
-  const data = filas.map((x) => [x.v.nombre, x.copys, x.metaC, x.pendC, x.app, x.metaA, x.pendA]);
+  const headers = ["Vendedora", "Copys", "Meta copy", "Pendiente copy", "Deuda cerrada (traspaso)", "App registrados", "Meta App", "Pendiente App"];
+  const data = filas.map((x) => [x.v.nombre, x.copys, x.metaC, x.pendC, x.cerrada, x.app, x.metaA, x.pendA]);
 
   return (
     <div>
@@ -90,11 +93,11 @@ export default function Pendientes() {
       <LedgerTable
         columns={headers}
         rows={[
-          ...filas.map((x) => [x.v.nombre, x.copys, x.metaC, <Tag tone={x.pendC === 0 ? "good" : "warn"}>{x.pendC}</Tag>, x.app, x.metaA, <Tag tone={x.pendA === 0 ? "good" : "warn"}>{x.pendA}</Tag>]),
-          [<b>Total</b>, <b>{T("copys")}</b>, <b>{T("metaC")}</b>, <b>{T("pendC")}</b>, <b>{T("app")}</b>, <b>{T("metaA")}</b>, <b>{T("pendA")}</b>],
+          ...filas.map((x) => [x.v.nombre, x.copys, x.metaC, <Tag tone={x.pendC === 0 ? "good" : "warn"}>{x.pendC}</Tag>, x.cerrada ? <Tag>{x.cerrada}</Tag> : "—", x.app, x.metaA, <Tag tone={x.pendA === 0 ? "good" : "warn"}>{x.pendA}</Tag>]),
+          [<b>Total</b>, <b>{T("copys")}</b>, <b>{T("metaC")}</b>, <b>{T("pendC")}</b>, <b>{T("cerrada")}</b>, <b>{T("app")}</b>, <b>{T("metaA")}</b>, <b>{T("pendA")}</b>],
         ]}
       />
-      <p className="text-xs mt-3" style={{ color: COLORS.muted }}>Pendiente = meta − realizado en el período elegido. El botón descarga un archivo .csv que Excel abre directamente.</p>
+      <p className="text-xs mt-3" style={{ color: COLORS.muted }}>Pendiente = meta − realizado en el período elegido, solo de las cuentas que la vendedora sigue atendiendo. «Deuda cerrada» = lo que le faltaba en una cuenta que pasó a otra vendedora con autorización de la administradora: ahí termina y no se arrastra. El botón descarga un archivo .csv que Excel abre directamente.</p>
     </div>
   );
 }

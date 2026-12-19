@@ -187,3 +187,38 @@ export async function fetchMarcas({ desde, hasta, vid } = {}) {
 export async function cerrarSalidasOlvidadas() {
   try { await supabase.rpc("cerrar_salidas_olvidadas"); } catch (e) { /* no es crítico */ }
 }
+
+// ---------- Quién atendió cada cuenta de Facebook (traspasos con "deuda 0") ----------
+export async function fetchAsignaciones({ cuentaId } = {}) {
+  let q = supabase.from("cuenta_asignaciones").select("*").order("desde");
+  if (cuentaId) q = q.eq("cuenta_id", cuentaId);
+  const { data, error } = await q;
+  if (error) throw error;
+  return data;
+}
+// Datos para calcular la meta de copy por período de asignación. Si la migración 4 aún no se corrió, devuelve vacío
+// y todo sigue funcionando como antes.
+export async function fetchCopyCtx() {
+  try {
+    const asig = await fetchAsignaciones();
+    const metasC = await fetchMetasCuenta([...new Set(asig.map((x) => x.cuenta_id))]);
+    return { asig, metasC };
+  } catch (e) {
+    return { asig: [], metasC: [] };
+  }
+}
+// Solo la administradora (la base de datos lo exige): pasa la cuenta a otra vendedora y cierra la deuda de la anterior.
+export async function traspasarCuenta({ cuentaId, nuevaId, desde, motivo, detalle }) {
+  const { error } = await supabase.rpc("traspasar_cuenta", {
+    p_cuenta: cuentaId, p_nueva: nuevaId || null, p_desde: desde, p_motivo: motivo || null, p_detalle: detalle || null,
+  });
+  if (error) throw error;
+}
+// Cada modificación de objetivos queda guardada (antes / después) + un resumen en Auditoría
+export async function registrarCambiosMetas(filas, resumen) {
+  if (!filas.length) return;
+  const { error } = await supabase.from("metas_historial").insert(filas);
+  if (error) throw error;
+  const { error: e2 } = await supabase.from("auditoria").insert(resumen);
+  if (e2) throw e2;
+}
