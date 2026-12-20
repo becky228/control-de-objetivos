@@ -103,3 +103,12 @@ export function planGuardadoSemana(rows, wk, arr, wkActual) {
   plan.push({ semana: wk, arr });
   return plan;
 }
+
+// La primera asignación de cada cuenta rige desde el principio: quien la tuvo primero la tenía antes de su primera publicación
+// (la fecha "desde" que guarda la base es la de su primer registro, no la de cuando se le pusieron objetivos).
+// Sin esto, las semanas anteriores a esa fecha no mostraban la cuenta ni sus objetivos.
+export function extenderInicio(asig) {
+  const primera = new Map();
+  asig.forEach((x) => { const p = primera.get(x.cuenta_id); if (!p || x.desde < p.desde) primera.set(x.cuenta_id, x); });
+  return asig.map((x) => (primera.get(x.cuenta_id) === x ? { ...x, desde: "2000-01-01" } : x));
+}

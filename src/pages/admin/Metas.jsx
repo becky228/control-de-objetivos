@@ -8,7 +8,7 @@ import {
 import { supabase } from "../../lib/supabase.js";
 import { useAuth } from "../../context/AuthProvider.jsx";
 import { addDays, fmt, monthRange, weekStartOf, toDate, zeros, sum, sumSemana, NDIAS } from "../../lib/dates.js";
-import { asigVid, cuentasEnRango, planGuardadoSemana, valoresSemana } from "../../lib/objetivos.js";
+import { asigVid, cuentasEnRango, planGuardadoSemana, valoresSemana, extenderInicio } from "../../lib/objetivos.js";
 
 // Los objetivos son individuales por semana y por día. Una semana nueva repite la última semana configurada si no se
 // modifica; al corregir una semana pasada solo cambia esa semana (las posteriores conservan lo que ya tenían).
@@ -40,7 +40,7 @@ export default function Metas() {
     setLoading(true);
     const vs = await fetchVendedoras();
     const cu = await fetchCuentas();
-    const as = await fetchAsignaciones().catch(() => []);
+    const as = extenderInicio(await fetchAsignaciones().catch(() => []));
     const [mg, mc] = await Promise.all([fetchMetasGlobales(vs.map((v) => v.id)), fetchMetasCuenta(cu.map((c) => c.id))]);
     setVendedoras(vs); setCuentas(cu); setAsig(as); setMetasG(mg); setMetasC(mc);
     setDraft({}); setMotivo("");

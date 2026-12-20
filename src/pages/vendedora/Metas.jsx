@@ -4,7 +4,7 @@ import { SectionHeader, COLORS } from "../../components/ui.jsx";
 import DayGrid from "../../components/DayGrid.jsx";
 import { useAuth } from "../../context/AuthProvider.jsx";
 import { fetchCuentas, fetchMetasGlobales, fetchMetasCuenta, fetchAsignaciones, weekArrayFromRows, todayISO, currentWeekStart } from "../../lib/api.js";
-import { asigVid } from "../../lib/objetivos.js";
+import { asigVid, extenderInicio } from "../../lib/objetivos.js";
 
 export default function Metas() {
   const { profile } = useAuth();
@@ -22,7 +22,7 @@ export default function Metas() {
       const todas = await fetchCuentas();
       const mias = todas.filter((c) => c.vendedora_id === profile.id && c.estado === "Activa");
       const [mc, mg, as] = await Promise.all([fetchMetasCuenta(mias.map((c) => c.id)), fetchMetasGlobales([profile.id]), fetchAsignaciones().catch(() => [])]);
-      setCuentas(mias); setMetasC(mc); setMetasG(mg); setAsig(as);
+      setCuentas(mias); setMetasC(mc); setMetasG(mg); setAsig(extenderInicio(as));
       setLoading(false);
     })();
   }, [profile.id]);

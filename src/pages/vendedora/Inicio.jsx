@@ -81,6 +81,9 @@ export default function Inicio() {
           <div className="flex gap-6 flex-wrap">
             <div><div style={{ fontFamily: slab, fontSize: 22, color: COLORS.forest, fontWeight: 600 }}>{hechoCopy(fbLog, profile.id, ms, today)}</div><div className="text-xs" style={{ color: COLORS.muted }}>Copys</div></div>
             <div><div style={{ fontFamily: slab, fontSize: 22, color: COLORS.amber, fontWeight: 600 }}>{pendienteCopy(metasG, copyCtx, fbLog, profile, ms, today).pend}</div><div className="text-xs" style={{ color: COLORS.muted }}>Pendiente copy</div></div>
+            {pendienteCopy(metasG, copyCtx, fbLog, profile, ms, today).cerrada > 0 && (
+              <div><div style={{ fontFamily: slab, fontSize: 22, color: COLORS.muted, fontWeight: 600 }}>{pendienteCopy(metasG, copyCtx, fbLog, profile, ms, today).cerrada}</div><div className="text-xs" style={{ color: COLORS.muted }}>Dejados al traspasar una cuenta<br />(cerrados: no cuentan como pendiente)</div></div>
+            )}
             <div><div style={{ fontFamily: slab, fontSize: 22, color: COLORS.amber, fontWeight: 600 }}>{Math.max(0, metaRango(metasG, profile.id, "app", ms, today) - hechoApp(appLog, profile.id, ms, today))}</div><div className="text-xs" style={{ color: COLORS.muted }}>Pendiente App</div></div>
           </div>
         </Card>

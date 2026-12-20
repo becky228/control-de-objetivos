@@ -14,13 +14,13 @@ function descargarCSV(nombre, headers, rows) {
 
 // Objetivo y avance de cada cuenta de Facebook, por vendedora: semana (igual a la vista de la vendedora), mes, año o rango de fechas.
 // El objetivo de una cuenta cuenta solo los días en que esa vendedora la tenía asignada.
-export default function ObjetivosFb({ today, vendedoras, cuentas, asig, metasC, fbLog, onOpen }) {
-  const [p, setP] = useState({ mode: "semana", sem: 0, mes: today.slice(0, 7), anio: today.slice(0, 4), desde: addDays(today, -13), hasta: today });
+export default function ObjetivosFb({ today, vendedoras, cuentas, asig, metasC, fbLog, onOpen, cuentaFija }) {
+  const [p, setP] = useState({ mode: cuentaFija ? "todo" : "semana", sem: 0, mes: today.slice(0, 7), anio: today.slice(0, 4), desde: addDays(today, -13), hasta: today });
   const [vid, setVid] = useState("");
-  const [cid, setCid] = useState("");
-  const [grp, setGrp] = useState("vend");
+  const [cid, setCid] = useState(cuentaFija || "");
+  const [grp, setGrp] = useState(cuentaFija ? "cuenta" : "vend");
   const ctx = { asig, metasC, fbLog };
-  const modos = { semana: "Semana", mes: "Mes completo", anio: "Año", dias: "Rango de fechas" };
+  const modos = { ...(cuentaFija ? { todo: "Todo el historial" } : {}), semana: "Semana", mes: "Mes completo", anio: "Año", dias: "Rango de fechas" };
   const nVend = (id) => vendedoras.find((v) => v.id === id)?.nombre || asig.find((x) => x.vendedora_id === id)?.vendedora_nombre || "—";
   const nCuenta = (id) => cuentas.find((c) => c.id === id)?.nombre || "—";
   const ok = (x) => (!vid || x.vid === vid) && (!cid || x.cuentaId === cid);
@@ -35,6 +35,9 @@ export default function ObjetivosFb({ today, vendedoras, cuentas, asig, metasC, 
   const cellMeta = (x, d) => (dow(d) < NDIAS && asigVid(asig, x.cuentaId, d) === x.vid ? metaCuentaDia(metasC, x.cuentaId, d) || 0 : 0);
   const cellHecho = (x, d) => sum(fbLog.filter((e) => e.cuenta_id === x.cuentaId && e.vendedora_id === x.vid && e.fecha === d).map((e) => e.total || 0));
 
+  // desde cuándo hay datos de la cuenta (objetivos o registros): inicio de "todo el historial"
+  const fechasDatos = [...metasC.filter((m) => !cuentaFija || m.cuenta_id === cuentaFija).map((m) => m.vigente_desde), ...fbLog.filter((e) => !cuentaFija || e.cuenta_id === cuentaFija).map((e) => e.fecha), ...asig.map((x) => x.desde).filter((d) => d > "2000-01-02")];
+  const inicioDatos = fechasDatos.length ? fechasDatos.reduce((m, d) => (d < m ? d : m)) : addDays(today, -90);
   const ws = addDays(weekStartOf(today), p.sem * 7);
   const barra = (
     <div className="flex items-center gap-2 flex-wrap mb-4 p-2" style={{ background: "#fff", border: `1px solid ${COLORS.line}` }}>
@@ -61,7 +64,7 @@ export default function ObjetivosFb({ today, vendedoras, cuentas, asig, metasC, 
           a <input type="date" className="px-2 py-1.5" style={inputStyle} value={p.hasta} min={p.desde} onChange={(e) => e.target.value && setP({ ...p, hasta: e.target.value })} />
         </div>
       )}
-      <div className="flex items-center gap-2 ml-auto flex-wrap">
+      {!cuentaFija && <div className="flex items-center gap-2 ml-auto flex-wrap">
         <select className="text-xs px-2 py-1.5" style={inputStyle} value={vid} onChange={(e) => setVid(e.target.value)}>
           <option value="">Todas las vendedoras</option>
           {vendedoras.map((v) => <option key={v.id} value={v.id}>{v.nombre}</option>)}
@@ -76,7 +79,7 @@ export default function ObjetivosFb({ today, vendedoras, cuentas, asig, metasC, 
               style={{ background: grp === k ? COLORS.amber : "#fff", color: grp === k ? "#fff" : COLORS.forest, border: `1px solid ${grp === k ? COLORS.amber : COLORS.line}` }}>{l}</button>
           ))}
         </div>
-      </div>
+      </div>}
     </div>
   );
 
@@ -159,20 +162,29 @@ export default function ObjetivosFb({ today, vendedoras, cuentas, asig, metasC, 
   }
 
   // ----- MES / AÑO / RANGO: objetivo vs publicado por cuenta y vendedora -----
-  const [a0, b0] = p.mode === "mes" ? monthRange(p.mes) : p.mode === "anio" ? [`${p.anio}-01-01`, `${p.anio}-12-31`] : [p.desde, p.hasta];
+  const [a0, b0] = p.mode === "todo" ? [inicioDatos, today] : p.mode === "mes" ? monthRange(p.mes) : p.mode === "anio" ? [`${p.anio}-01-01`, `${p.anio}-12-31`] : [p.desde, p.hasta];
   const a = a0, b = minISO(b0, today); // el objetivo se calcula hasta hoy
   const filas = a <= b ? paresEn(ctx, a, b).filter(ok).map((x) => ({ ...x, ...cuentaVend(ctx, x.cuentaId, x.vid, a, b) })) : [];
+  // Saldo: lo que faltó publicar. En una asignación terminada con traspaso queda CERRADO: se ve lo que dejó, pero no pasa a la siguiente vendedora.
+  const pend = (x) => Math.max(0, x.meta - x.hecho);
+  const saldo = (x) => (x.cerrada
+    ? (pend(x) ? <Tag>dejó {pend(x)} pendientes · cerrado, no se arrastra</Tag> : <Tag tone="good">cerró al día</Tag>)
+    : pend(x) ? <Tag tone="warn">{pend(x)} pendientes</Tag> : x.hecho > x.meta ? <Tag tone="good">+{x.hecho - x.meta} a favor</Tag> : <Tag tone="good">al día</Tag>);
+  const saldoGrupo = (g) => {
+    const vig = sum(g.filter((x) => !x.cerrada).map(pend)), cer = sum(g.filter((x) => x.cerrada).map(pend));
+    return <span className="text-xs" style={{ color: COLORS.muted }}>{vig ? `${vig} pendientes` : "al día"}{cer ? ` · cerrado ${cer}` : ""}</span>;
+  };
   const rows = [];
   agrupar(filas).forEach((g) => {
-    rows.push([<b style={{ color: COLORS.forest }}>{gName(g[0])}</b>, "", "", <b>{sum(g.map((x) => x.meta))}</b>, <b style={{ color: COLORS.amber }}>{sum(g.map((x) => x.hecho))}</b>, <Prog hecho={sum(g.map((x) => x.hecho))} meta={sum(g.map((x) => x.meta))} />]);
+    rows.push([<b style={{ color: COLORS.forest }}>{gName(g[0])}</b>, "", "", <b>{sum(g.map((x) => x.meta))}</b>, <b style={{ color: COLORS.amber }}>{sum(g.map((x) => x.hecho))}</b>, <Prog hecho={sum(g.map((x) => x.hecho))} meta={sum(g.map((x) => x.meta))} />, saldoGrupo(g)]);
     g.forEach((x) => rows.push([
       "",
       grp === "vend" ? <button onClick={() => onOpen && onOpen(x.cuentaId)} style={{ color: COLORS.forest, textDecoration: "underline" }}>{oName(x)}</button> : oName(x),
       <span className="text-xs flex items-center gap-1.5 whitespace-nowrap" style={{ color: COLORS.muted }}>{fmt(x.desde)} – {fmt(x.hasta)}{x.cerrada && <Tag>deuda cerrada</Tag>}</span>,
-      x.meta, x.hecho, <Prog hecho={x.hecho} meta={x.meta} />,
+      x.meta, x.hecho, <Prog hecho={x.hecho} meta={x.meta} />, saldo(x),
     ]));
   });
-  if (filas.length) rows.push([<b style={{ color: COLORS.forest }}>TOTAL</b>, "", "", <b>{sum(filas.map((x) => x.meta))}</b>, <b style={{ color: COLORS.amber }}>{sum(filas.map((x) => x.hecho))}</b>, <Prog hecho={sum(filas.map((x) => x.hecho))} meta={sum(filas.map((x) => x.meta))} />]);
+  if (filas.length) rows.push([<b style={{ color: COLORS.forest }}>TOTAL</b>, "", "", <b>{sum(filas.map((x) => x.meta))}</b>, <b style={{ color: COLORS.amber }}>{sum(filas.map((x) => x.hecho))}</b>, <Prog hecho={sum(filas.map((x) => x.hecho))} meta={sum(filas.map((x) => x.meta))} />, saldoGrupo(filas)]);
 
   const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   const meses = p.mode === "anio" ? Array.from({ length: 12 }, (_, i) => {
@@ -190,10 +202,10 @@ export default function ObjetivosFb({ today, vendedoras, cuentas, asig, metasC, 
           Objetivo = suma de las metas diarias de cada cuenta, solo los días en que esa vendedora la tenía asignada (lun–sáb, hasta hoy). Publicado = lo que registró.
           {a <= b && <> Período: {fmtY(a)} – {fmtY(b)}.</>}
         </p>
-        <button onClick={() => descargarCSV("objetivos-facebook.csv", ["Vendedora", "Cuenta", "Desde", "Hasta", "Objetivo", "Publicado", "Avance %"], filas.map((x) => [nVend(x.vid), nCuenta(x.cuentaId), x.desde, x.hasta, x.meta, x.hecho, pct(x.hecho, x.meta)]))}
+        <button onClick={() => descargarCSV("objetivos-facebook.csv", ["Vendedora", "Cuenta", "Desde", "Hasta", "Objetivo", "Publicado", "Avance %", "Saldo pendiente", "Estado"], filas.map((x) => [nVend(x.vid), nCuenta(x.cuentaId), x.desde, x.hasta, x.meta, x.hecho, pct(x.hecho, x.meta), pend(x), x.cerrada ? "deuda cerrada (traspaso)" : "vigente"]))}
           className="text-xs px-2.5 py-1.5" style={{ border: `1px solid ${COLORS.forest}`, color: COLORS.forest }}>⬇ Descargar Excel</button>
       </div>
-      <LedgerTable columns={[grp === "vend" ? "Vendedora" : "Cuenta", grp === "vend" ? "Cuenta" : "Vendedora", "La atendió", "Objetivo", "Publicado", "Avance"]} rows={rows} maxH={420} />
+      <LedgerTable columns={[grp === "vend" ? "Vendedora" : "Cuenta", grp === "vend" ? "Cuenta" : "Vendedora", "La atendió", "Objetivo", "Publicado", "Avance", "Saldo"]} rows={rows} maxH={420} />
       {meses.length > 0 && (
         <div className="bg-white p-4 mt-5" style={{ border: `1px solid ${COLORS.line}` }}>
           <div className="text-sm mb-2" style={{ color: COLORS.forest, fontWeight: 600 }}>Detalle mes a mes · {p.anio}</div>

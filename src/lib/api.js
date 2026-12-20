@@ -1,4 +1,5 @@
 import { supabase } from "./supabase.js";
+import { extenderInicio } from "./objetivos.js";
 import { zeros, dow, weekStartOf, isoToday } from "./dates.js";
 
 // ---------- Perfiles / vendedoras ----------
@@ -200,7 +201,7 @@ export async function fetchAsignaciones({ cuentaId } = {}) {
 // y todo sigue funcionando como antes.
 export async function fetchCopyCtx() {
   try {
-    const asig = await fetchAsignaciones();
+    const asig = extenderInicio(await fetchAsignaciones());
     const metasC = await fetchMetasCuenta([...new Set(asig.map((x) => x.cuenta_id))]);
     return { asig, metasC };
   } catch (e) {

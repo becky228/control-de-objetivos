@@ -4,7 +4,7 @@ import { fetchVendedoras, fetchCuentas, fetchCategorias, fetchFbLog, fetchAsigna
 import { supabase } from "../../lib/supabase.js";
 import { useAuth } from "../../context/AuthProvider.jsx";
 import { sum, addDays, fmt, fmtY } from "../../lib/dates.js";
-import { deudaTraspaso } from "../../lib/objetivos.js";
+import { deudaTraspaso, extenderInicio } from "../../lib/objetivos.js";
 import FbTracker from "../../components/FbTracker.jsx";
 import ObjetivosFb from "../../components/ObjetivosFb.jsx";
 
@@ -19,6 +19,7 @@ export default function Facebook() {
   const [asig, setAsig] = useState([]);
   const [metasC, setMetasC] = useState([]);
   const [loading, setLoading] = useState(true);
+  const asigCalc = extenderInicio(asig); // para calcular metas y deudas; "asig" tal cual se usa para mostrar las fechas reales
   const [sel, setSel] = useState(null);
   const [sub, setSub] = useState("cuentas"); // cuentas | objetivos
   const [f, setF] = useState(newFilter("mes", today));
@@ -59,7 +60,7 @@ export default function Facebook() {
   const confirmarTraspaso = async () => {
     const { cuenta, nuevaId, desde, motivo } = reas;
     const ant = cuenta.vendedora_id;
-    const deuda = ant ? deudaTraspaso({ asig, metasC, fbLog }, cuenta.id, ant, desde, today) : 0;
+    const deuda = ant ? deudaTraspaso({ asig: asigCalc, metasC, fbLog }, cuenta.id, ant, desde, today) : 0;
     const detalle = `«${cuenta.nombre}»: ${nombreV(ant)} → ${nombreV(nuevaId)} desde ${fmt(desde)}. Deuda cerrada: ${deuda} copys.${motivo ? " Motivo: " + motivo : ""}`;
     setReas({ ...reas, busy: true, err: "" });
     try {
@@ -109,11 +110,11 @@ export default function Facebook() {
       </div>
 
       {sub === "objetivos" ? (
-        <ObjetivosFb today={today} vendedoras={vendedoras} cuentas={cuentas} asig={asig} metasC={metasC} fbLog={fbLog} onOpen={(id) => setSel(id)} />
+        <ObjetivosFb today={today} vendedoras={vendedoras} cuentas={cuentas} asig={asigCalc} metasC={metasC} fbLog={fbLog} onOpen={(id) => setSel(id)} />
       ) : (
         <>
           {reas && <TraspasoModal reas={reas} setReas={setReas} esAdmin={esAdmin} nombreV={nombreV} today={today}
-            deuda={reas.cuenta.vendedora_id ? deudaTraspaso({ asig, metasC, fbLog }, reas.cuenta.id, reas.cuenta.vendedora_id, reas.desde, today) : 0}
+            deuda={reas.cuenta.vendedora_id ? deudaTraspaso({ asig: asigCalc, metasC, fbLog }, reas.cuenta.id, reas.cuenta.vendedora_id, reas.desde, today) : 0}
             nHist={fbLog.filter((e) => e.cuenta_id === reas.cuenta.id).length}
             minDesde={(() => { const ab = asig.find((x) => x.cuenta_id === reas.cuenta.id && !x.hasta); return ab ? addDays(ab.desde, 1) : "2020-01-01"; })()}
             onConfirm={confirmarTraspaso} />}
