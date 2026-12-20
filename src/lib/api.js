@@ -2,6 +2,22 @@ import { supabase } from "./supabase.js";
 import { extenderInicio } from "./objetivos.js";
 import { zeros, dow, weekStartOf, isoToday } from "./dates.js";
 
+// Supabase devuelve como MÁXIMO 1000 filas por consulta. Las tablas que crecen (objetivos, registros, asistencia) pasan de ese
+// límite y las filas más antiguas quedaban fuera sin avisar (objetivos viejos "desaparecidos", cambios en semanas anteriores que
+// no se veían). Esto pide los datos por tandas de 1000 hasta traerlos TODOS.
+async function traerTodo(q) {
+  const paso = 1000, todo = [];
+  q = q.order("id", { ascending: true }); // orden estable para no repetir ni saltar filas entre tandas
+  for (let desde = 0; ; desde += paso) {
+    const { data, error } = await q.range(desde, desde + paso - 1);
+    if (error) throw error;
+    todo.push(...data);
+    if (data.length < paso) break;
+  }
+  return todo;
+}
+
+
 // ---------- Perfiles / vendedoras ----------
 export async function fetchVendedoras() {
   const { data, error } = await supabase.from("profiles").select("*").eq("rol", "vendedora").order("nombre");
@@ -31,13 +47,11 @@ export function weekArrayFromRows(rows, semanaInicioISO) {
 
 export async function fetchMetasGlobales(vendedoraIds) {
   if (!vendedoraIds.length) return [];
-  const { data, error } = await supabase
+  return traerTodo(supabase
     .from("metas_globales")
     .select("*")
     .in("vendedora_id", vendedoraIds)
-    .order("vigente_desde", { ascending: false });
-  if (error) throw error;
-  return data;
+    .order("vigente_desde", { ascending: false }));
 }
 
 export async function guardarMetaGlobal(vendedoraId, variable, semanaInicioISO, arr) {
@@ -50,13 +64,11 @@ export async function guardarMetaGlobal(vendedoraId, variable, semanaInicioISO, 
 
 export async function fetchMetasCuenta(cuentaIds) {
   if (!cuentaIds.length) return [];
-  const { data, error } = await supabase
+  return traerTodo(supabase
     .from("metas_cuenta")
     .select("*")
     .in("cuenta_id", cuentaIds)
-    .order("vigente_desde", { ascending: false });
-  if (error) throw error;
-  return data;
+    .order("vigente_desde", { ascending: false }));
 }
 export async function guardarMetaCuenta(cuentaId, semanaInicioISO, arr) {
   const rows = arr.map((valor, dia_semana) => ({ cuenta_id: cuentaId, dia_semana, valor, vigente_desde: semanaInicioISO }));
@@ -70,9 +82,7 @@ export async function fetchAsistencia({ desde, hasta, vid } = {}) {
   if (desde) q = q.gte("fecha", desde);
   if (hasta) q = q.lte("fecha", hasta);
   if (vid) q = q.eq("user_id", vid);
-  const { data, error } = await q;
-  if (error) throw error;
-  return data;
+  return traerTodo(q);
 }
 export async function upsertAsistencia(row) {
   const { error } = await supabase.from("attendance").upsert(row, { onConflict: "user_id,fecha" });
@@ -85,9 +95,7 @@ export async function fetchRegistroApp({ desde, hasta, vid } = {}) {
   if (desde) q = q.gte("fecha", desde);
   if (hasta) q = q.lte("fecha", hasta);
   if (vid) q = q.eq("user_id", vid);
-  const { data, error } = await q;
-  if (error) throw error;
-  return data;
+  return traerTodo(q);
 }
 export async function upsertRegistroApp(row) {
   const { error } = await supabase.from("registro_app").upsert(row, { onConflict: "user_id,fecha" });
@@ -106,9 +114,7 @@ export async function fetchFbLog({ cuentaId, desde, hasta, vid } = {}) {
   if (desde) q = q.gte("fecha", desde);
   if (hasta) q = q.lte("fecha", hasta);
   if (vid) q = q.eq("vendedora_id", vid);
-  const { data, error } = await q;
-  if (error) throw error;
-  return data;
+  return traerTodo(q);
 }
 export async function fetchCategorias() {
   const { data, error } = await supabase.from("categorias_fb").select("*").order("nombre");
@@ -122,9 +128,7 @@ export async function fetchPuntos({ desde, hasta, vid } = {}) {
   if (desde) q = q.gte("fecha", desde);
   if (hasta) q = q.lte("fecha", hasta);
   if (vid) q = q.eq("vendedora_id", vid);
-  const { data, error } = await q;
-  if (error) throw error;
-  return data;
+  return traerTodo(q);
 }
 
 // ---------- Config de bono y visibilidad ----------
@@ -180,9 +184,7 @@ export async function fetchMarcas({ desde, hasta, vid } = {}) {
   if (desde) q = q.gte("fecha", desde);
   if (hasta) q = q.lte("fecha", hasta);
   if (vid) q = q.eq("user_id", vid);
-  const { data, error } = await q;
-  if (error) throw error;
-  return data;
+  return traerTodo(q);
 }
 // Cierra las salidas olvidadas (la base de datos también lo hace sola cada 10 minutos)
 export async function cerrarSalidasOlvidadas() {
@@ -193,9 +195,7 @@ export async function cerrarSalidasOlvidadas() {
 export async function fetchAsignaciones({ cuentaId } = {}) {
   let q = supabase.from("cuenta_asignaciones").select("*").order("desde");
   if (cuentaId) q = q.eq("cuenta_id", cuentaId);
-  const { data, error } = await q;
-  if (error) throw error;
-  return data;
+  return traerTodo(q);
 }
 // Datos para calcular la meta de copy por período de asignación. Si la migración 4 aún no se corrió, devuelve vacío
 // y todo sigue funcionando como antes.
