@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import AutorizarVisibilidad from "../../components/AutorizarVisibilidad.jsx";
 import { SectionHeader, LedgerTable, Tag, PrimaryBtn, FilterBar, newFilter, COLORS } from "../../components/ui.jsx";
 import { fetchVendedoras, fetchFbLog, fetchRegistroApp, fetchMetasGlobales, fetchVisibilidad, fetchCopyCtx, todayISO } from "../../lib/api.js";
 import { supabase } from "../../lib/supabase.js";
@@ -89,6 +90,10 @@ export default function Pendientes() {
           </button>
         )}
       </div>
+      <AutorizarVisibilidad clave="avance"
+        siTexto={<>Las vendedoras <b>sí pueden ver</b> su avance: objetivos vs ejecución y pendientes del <b>mes, mes anterior y total</b>.</>}
+        noTexto={<>Las vendedoras <b>no ven</b> su avance detallado (objetivos vs ejecución y pendientes del mes, mes anterior y total).</>}
+        botonSi="Autorizar objetivos vs ejecución" botonNo="Ocultar a vendedoras" />
       <FilterBar f={f} setF={setF} vendedoras={vendedoras} />
       <LedgerTable
         columns={headers}

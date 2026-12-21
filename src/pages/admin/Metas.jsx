@@ -69,10 +69,12 @@ export default function Metas() {
     });
     return s;
   };
+  // ¿hay objetivos por cuenta vigentes esa semana? Si no (p. ej. el mes en que ingresó la vendedora, cuando se le puso un objetivo global), se usa y se edita el objetivo global.
+  const hayObjCuentas = (vid, wk) => cuentasSemana(vid, wk).some((c) => metasC.some((m) => m.cuenta_id === c.id && m.vigente_desde <= wk));
   const arrGlobal = (vid, varb, wk) => {
     const key = `global:${varb}:${vid}:${wk}`;
     if (draft[key]) return draft[key];
-    if (varb === "copy" && cuentasSemana(vid, wk).length) return sumaCopy(vid, wk);
+    if (varb === "copy" && hayObjCuentas(vid, wk)) return sumaCopy(vid, wk);
     return weekArrayFromRows(metasG.filter((m) => m.vendedora_id === vid && m.variable === varb), wk);
   };
   const setGlobal = (vid, varb, wk, i, val) => {
@@ -96,7 +98,7 @@ export default function Metas() {
       const sujeto = rowsC.filter((m) => m.cuenta_id === cid);
       const antes = valoresSemana(sujeto, wk);
       planGuardadoSemana(sujeto, wk, arr, wk0).forEach((p) => {
-        const filas = p.arr.map((valor, dia_semana) => ({ cuenta_id: cid, dia_semana, valor, vigente_desde: p.semana }));
+        const filas = p.arr.map((valor, dia_semana) => ({ cuenta_id: cid, dia_semana, valor: Math.max(0, Math.round(Number(valor) || 0)), vigente_desde: p.semana }));
         insC.push(...filas); rowsC = [...rowsC, ...filas];
       });
       return antes;
@@ -105,7 +107,7 @@ export default function Metas() {
       const sujeto = rowsG.filter((m) => m.vendedora_id === vid && m.variable === varb);
       const antes = valoresSemana(sujeto, wk);
       planGuardadoSemana(sujeto, wk, arr, wk0).forEach((p) => {
-        const filas = p.arr.map((valor, dia_semana) => ({ vendedora_id: vid, variable: varb, dia_semana, valor, vigente_desde: p.semana }));
+        const filas = p.arr.map((valor, dia_semana) => ({ vendedora_id: vid, variable: varb, dia_semana, valor: Math.max(0, Math.round(Number(valor) || 0)), vigente_desde: p.semana }));
         insG.push(...filas); rowsG = [...rowsG, ...filas];
       });
       return antes;
@@ -114,13 +116,11 @@ export default function Metas() {
 
     // 1) lo que se editó a mano, semana por semana (de la más antigua a la más reciente)
     const ordenadas = claves.map((k) => ({ k, wk: k.split(":").pop() })).sort((a, b) => (a.wk < b.wk ? -1 : 1));
-    const semanasTocadas = new Set();
     for (const { k, wk } of ordenadas) {
       const arr = draft[k];
       if (k.startsWith("cuenta:")) {
         const cid = k.split(":")[1];
         const antes = aplicarCuenta(cid, wk, arr);
-        semanasTocadas.add(wk);
         if (cambio(antes, arr)) hist.push({ variable: "cuenta", cuenta_id: cid, vendedora_id: asigVid(asig, cid, addDays(wk, 2)) || cuentas.find((c) => c.id === cid)?.vendedora_id || null, semana: wk, antes, despues: arr });
       } else {
         const [, varb, vid] = k.split(":");
@@ -128,20 +128,8 @@ export default function Metas() {
         if (cambio(antes, arr)) hist.push({ variable: varb, cuenta_id: null, vendedora_id: vid, semana: wk, antes, despues: arr });
       }
     }
-    // 2) el total global de Copy de una vendedora con cuentas SIEMPRE es la suma de sus cuentas (día por día)
-    for (const wk of [...semanasTocadas].sort()) {
-      for (const v of vendedoras) {
-        const cu = cuentasSemana(v.id, wk);
-        if (!cu.length) continue;
-        const suma = zeros();
-        cu.forEach((c) => {
-          const arr = valoresSemana(rowsC.filter((m) => m.cuenta_id === c.id), wk);
-          for (let i = 0; i < NDIAS; i++) if (cuentaDe(v.id, wk, i)(c)) suma[i] += Number(arr[i]) || 0;
-        });
-        const guardado = valoresSemana(rowsG.filter((m) => m.vendedora_id === v.id && m.variable === "copy"), wk);
-        if (cambio(suma, guardado)) aplicarGlobal(v.id, "copy", wk, suma);
-      }
-    }
+    // (Ya NO se reescribe el total global de Copy de las vendedoras: antes se recalculaba para TODAS y ponía en cero a las que no tenían
+    //  objetivos por cuenta. La meta de copy se calcula leyendo los objetivos de cada cuenta, y si no hay, el objetivo global.)
 
     if (insC.length) { const { error } = await supabase.from("metas_cuenta").insert(insC); if (error) throw error; }
     if (insG.length) { const { error } = await supabase.from("metas_globales").insert(insG); if (error) throw error; }
@@ -194,7 +182,7 @@ export default function Metas() {
         {modo === "global" ? (
           <DayGrid totalLabel={`TOTAL ${variable.toUpperCase()}`}
             rows={vs.map((v) => {
-              const derivado = variable === "copy" && cuentasSemana(v.id, wk).length > 0;
+              const derivado = variable === "copy" && hayObjCuentas(v.id, wk);
               return { label: v.nombre, hint: derivado ? "suma de sus cuentas de Facebook" : undefined, arr: arrGlobal(v.id, variable, wk), edit: derivado || bloq ? null : (i, x) => setGlobal(v.id, variable, wk, i, x) };
             })} />
         ) : mis.length === 0 ? (

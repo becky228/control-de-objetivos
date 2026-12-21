@@ -5,6 +5,7 @@ import { supabase } from "../../lib/supabase.js";
 import { useAuth } from "../../context/AuthProvider.jsx";
 import { useBatch, ActualizarBtn } from "../../context/PendingProvider.jsx";
 import { fmtY } from "../../lib/dates.js";
+import AutorizarVisibilidad from "../../components/AutorizarVisibilidad.jsx";
 
 export default function PuntosMejora() {
   const today = todayISO();
@@ -39,6 +40,10 @@ export default function PuntosMejora() {
   return (
     <div>
       <SectionHeader eyebrow="Desempeño · puedes editar cualquier campo" title="Puntos de mejora" action={<ActualizarBtn batch={b} />} />
+      <AutorizarVisibilidad clave="puntos_anio"
+        siTexto={<>Las vendedoras <b>sí pueden ver</b> sus puntos de mejora de <b>todo el año</b> (no solo el período de pago actual).</>}
+        noTexto={<>Las vendedoras <b>solo ven</b> los puntos de mejora de su período de pago actual.</>}
+        botonSi="Autorizar ver todo el año" botonNo="Ocultar el año" />
 
       <div className="bg-white p-4 mb-5" style={{ border: `1px solid ${COLORS.line}`, borderLeft: `3px solid ${COLORS.amber}` }}>
         <div className="text-sm mb-3" style={{ color: COLORS.forest, fontWeight: 600 }}>Nuevo punto de mejora · Fecha: {fmtY(today)}</div>

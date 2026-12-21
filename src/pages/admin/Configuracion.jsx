@@ -11,6 +11,8 @@ const OPCIONES_VIS = [
   { k: "pendientes", label: "Pendientes" },
   { k: "bono", label: "Bono / bonificaciones" },
   { k: "descuento", label: "Descuento en puntos de mejora" },
+  { k: "puntos_anio", label: "Puntos de mejora de todo el año" },
+  { k: "avance", label: "Objetivos vs ejecución y pendientes (mes, mes anterior y total)" },
 ];
 const esNuevo = (id) => typeof id === "string";
 

@@ -88,7 +88,66 @@ export default function Inicio() {
           </div>
         </Card>
       ) : <Locked label="Pendientes" />}
+
+      {vis.avance === "todas" ? (
+        <MiAvance metasG={metasG} copyCtx={copyCtx} fbLog={fbLog} appLog={appLog} profile={profile} today={today} />
+      ) : <Locked label="Objetivos vs ejecución y pendientes (mes, mes anterior y total)" />}
     </div>
+  );
+}
+
+// Objetivo vs ejecución y pendientes del mes, del mes anterior y del total (desde su ingreso). Solo si la administradora lo autorizó.
+function MiAvance({ metasG, copyCtx, fbLog, appLog, profile, today }) {
+  const ym = today.slice(0, 7);
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(y, m - 2, 1);
+  const [pa, pb] = monthRange(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+  const ingreso = profile.ingreso_fecha || "2000-01-01";
+  const periodos = [
+    { t: "Este mes", a: `${ym}-01`, b: today },
+    { t: "Mes anterior", a: pa, b: pb },
+    { t: "Total", a: ingreso, b: today },
+  ].map((p) => {
+    const a = p.a < ingreso ? ingreso : p.a;
+    if (a > p.b) return { ...p, vacio: true };
+    const c = pendienteCopy(metasG, copyCtx, fbLog, profile, a, p.b);
+    const metaA = metaRango(metasG, profile.id, "app", a, p.b), hechoA = hechoApp(appLog, profile.id, a, p.b);
+    return { ...p, c, metaA, hechoA, pendA: Math.max(0, metaA - hechoA) };
+  });
+  const th = { color: COLORS.forest, fontWeight: 500 };
+  const fila = (etq, f, bold) => (
+    <tr style={{ borderTop: `1px solid ${COLORS.line}` }}>
+      <td className="py-1.5 pr-3 text-xs" style={{ color: bold ? COLORS.forest : COLORS.muted, fontWeight: bold ? 600 : 400 }}>{etq}</td>
+      {periodos.map((p) => <td key={p.t} className="py-1.5 px-2 text-center" style={{ fontFamily: slab, fontWeight: 600, color: COLORS.ink }}>{p.vacio ? "—" : f(p)}</td>)}
+    </tr>
+  );
+  const hayCerrada = periodos.some((p) => !p.vacio && p.c.cerrada > 0);
+  return (
+    <Card style={{ marginBottom: 16 }}>
+      <CardTitle>Mi avance: objetivo vs ejecución y pendientes</CardTitle>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr style={{ borderBottom: `2px solid ${COLORS.forest}` }}>
+              <th className="text-left py-2 pr-3" style={th}></th>
+              {periodos.map((p) => <th key={p.t} className="py-2 px-2 text-center" style={th}>{p.t}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {fila("Copy · objetivo", (p) => p.c.meta)}
+            {fila("Copy · ejecutado", (p) => p.c.hecho)}
+            {fila("Copy · avance", (p) => <Prog hecho={p.c.hecho} meta={p.c.meta} />)}
+            {fila("Copy · pendiente", (p) => <span style={{ color: p.c.pend ? COLORS.amber : "#2F5D3A" }}>{p.c.pend}</span>, true)}
+            {hayCerrada && fila("Dejado al traspasar una cuenta (cerrado)", (p) => <span style={{ color: COLORS.muted }}>{p.c.cerrada || "—"}</span>)}
+            {fila("App · objetivo", (p) => p.metaA)}
+            {fila("App · ejecutado", (p) => p.hechoA)}
+            {fila("App · avance", (p) => <Prog hecho={p.hechoA} meta={p.metaA} />)}
+            {fila("App · pendiente", (p) => <span style={{ color: p.pendA ? COLORS.amber : "#2F5D3A" }}>{p.pendA}</span>, true)}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs mt-2" style={{ color: COLORS.muted }}>"Total" cuenta desde tu ingreso. Lo que se cerró al traspasar una cuenta a otra compañera no cuenta como pendiente.</p>
+    </Card>
   );
 }
 
